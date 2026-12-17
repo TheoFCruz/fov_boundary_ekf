@@ -3,15 +3,17 @@ function handles = animateComparison(results, names, varargin)
 %
 %   handles = viz.animateComparison(results, names)
 %   handles = viz.animateComparison(results, names, 'Speed', 1, ...
-%       'FrameRate', 20, 'Visible', true, 'AutoPlay', true)
+%       'FrameRate', 20, 'Visible', true, 'AutoPlay', true, 'Language', "en")
 %
 % results is a cell array of simulation.runScenario results on the same
 % time grid (for example one scenario run with different gradient sources);
 % names labels each panel. Each world panel shows the obstacles, the true
 % visible polygon, both trajectories so far, the observer and leader with
 % headings, and the direction of the position part of the policy gradient
-% [dh/dx, dh/dy] the run applied. Titles give t, h, the policy status, and
-% whether the leader is truly visible. Like viz.animateSimulation this
+% [dh/dx, dh/dy] the run applied; one legend below all panels serves them
+% all. Titles give t, h, the policy status, and whether the leader is truly
+% visible. Language "pt" writes the legend in Portuguese and shortens the
+% titles to the name and time, for the paper. Like viz.animateSimulation this
 % replays logs only and always shows the final sample; AutoPlay=false
 % returns handles with UpdateFrame(index) for smoke tests.
 
@@ -21,6 +23,7 @@ addParameter(parser, 'Visible', true);
 addParameter(parser, 'FrameRate', results{1}.Config.Playback.FrameRate);
 addParameter(parser, 'Speed', results{1}.Config.Playback.Speed);
 addParameter(parser, 'AutoPlay', true);
+addParameter(parser, 'Language', "en");
 parse(parser, varargin{:});
 options = parser.Results;
 names = string(names);
@@ -36,23 +39,28 @@ for index = 2:numel(results)
 end
 if ~(islogical(options.Visible) && isscalar(options.Visible) ...
         && islogical(options.AutoPlay) && isscalar(options.AutoPlay) ...
-        && isPositiveScalar(options.FrameRate) && isPositiveScalar(options.Speed))
-    error('viz:animateComparison:InvalidOption', ...
-        'Visible and AutoPlay must be logical scalars; FrameRate and Speed positive.');
+        && isPositiveScalar(options.FrameRate) && isPositiveScalar(options.Speed) ...
+        && ismember(string(options.Language), ["en", "pt"]))
+    error('viz:animateComparison:InvalidOption', ['Visible and AutoPlay must be ', ...
+        'logical scalars; FrameRate and Speed positive; Language "en" or "pt".']);
 end
+isPortuguese = options.Language == "pt";
 
 visibility = 'off';
 if options.Visible
     visibility = 'on';
 end
 figureHandle = figure('Name', 'Run comparison', 'Color', 'w', 'Visible', visibility);
+layout = tiledlayout(figureHandle, 1, numel(results), 'TileSpacing', 'compact');
 panels = cell(1, numel(results));
 for index = 1:numel(results)
-    worldAxes = subplot(1, numel(results), index, 'Parent', figureHandle);
-    panels{index} = createPanel(worldAxes, results{index});
+    panels{index} = createPanel(nexttile(layout), results{index}, isPortuguese);
 end
+sharedLegend = legend(panels{1}.Axes, 'show', 'Orientation', 'horizontal');
+sharedLegend.Layout.Tile = 'south';
+sharedLegend.NumColumns = min(3, 1 + numel(results));   % 2 fit under one panel
 handles = struct('Figure', figureHandle, 'Panels', {panels});
-handles.UpdateFrame = @(frame) updateAll(panels, results, names, frame);
+handles.UpdateFrame = @(frame) updateAll(panels, results, names, frame, isPortuguese);
 if ~options.AutoPlay
     return;
 end
@@ -71,7 +79,7 @@ for position = 1:numel(frames)
         return;
     end
     renderTimer = tic;
-    updateAll(panels, results, names, frames(position));
+    updateAll(panels, results, names, frames(position), isPortuguese);
     drawnow;
     if position < numel(frames) && isgraphics(figureHandle)
         delay = (time(frames(position + 1)) - time(frames(position))) / options.Speed;
@@ -83,8 +91,15 @@ for position = 1:numel(frames)
 end
 end
 
-function panel = createPanel(worldAxes, result)
+function panel = createPanel(worldAxes, result, isPortuguese)
 % Create persistent artists once; frames only update their data.
+legendNames = ["True visible polygon", "Observer trajectory", "Leader trajectory", ...
+    "Observer", "Leader", "Gradient direction (dh/dx, dh/dy)"];
+if isPortuguese
+    legendNames = ["Conjunto visível real", "Trajetória do observador", ...
+        "Trajetória do líder", "Observador", "Líder", ...
+        "Direção do gradiente de h"];
+end
 hold(worldAxes, 'on');
 for index = 1:numel(result.Config.Obstacles)
     vertices = result.Config.Obstacles(index).Vertices;
@@ -93,37 +108,36 @@ for index = 1:numel(result.Config.Obstacles)
 end
 panel.Visible = patch(worldAxes, nan, nan, [0.20, 0.55, 0.90], ...
     'FaceAlpha', 0.22, 'EdgeColor', [0.05, 0.25, 0.55], ...
-    'DisplayName', 'True visible polygon');
+    'DisplayName', legendNames(1));
 panel.ObserverTrajectory = plot(worldAxes, nan, nan, '-', ...
-    'Color', [0.05, 0.25, 0.70], 'DisplayName', 'Observer trajectory');
+    'Color', [0.05, 0.25, 0.70], 'DisplayName', legendNames(2));
 panel.LeaderTrajectory = plot(worldAxes, nan, nan, '-', ...
-    'Color', [0.85, 0.20, 0.10], 'DisplayName', 'Leader trajectory');
+    'Color', [0.85, 0.20, 0.10], 'DisplayName', legendNames(3));
 panel.Observer = plot(worldAxes, nan, nan, 'o', 'Color', [0.05, 0.25, 0.70], ...
-    'MarkerFaceColor', [0.05, 0.25, 0.70], 'DisplayName', 'Observer');
+    'MarkerFaceColor', [0.05, 0.25, 0.70], 'DisplayName', legendNames(4));
 panel.Leader = plot(worldAxes, nan, nan, 'o', 'Color', [0.85, 0.20, 0.10], ...
-    'MarkerFaceColor', [0.85, 0.20, 0.10], 'DisplayName', 'Leader');
+    'MarkerFaceColor', [0.85, 0.20, 0.10], 'DisplayName', legendNames(5));
 panel.ObserverHeading = quiver(worldAxes, nan, nan, nan, nan, 0, ...
     'Color', [0.05, 0.25, 0.70], 'LineWidth', 1.2, 'HandleVisibility', 'off');
 panel.Gradient = quiver(worldAxes, nan, nan, nan, nan, 0, ...
     'Color', [0.10, 0.60, 0.35], 'LineWidth', 1.8, 'MaxHeadSize', 0.8, ...
-    'DisplayName', 'Gradient direction (dh/dx, dh/dy)');
+    'DisplayName', legendNames(6));
 axis(worldAxes, 'equal');
 xlim(worldAxes, result.Config.Playback.Bounds(1:2));
 ylim(worldAxes, result.Config.Playback.Bounds(3:4));
 grid(worldAxes, 'on');
 xlabel(worldAxes, 'x (m)');
 ylabel(worldAxes, 'y (m)');
-legend(worldAxes, 'show', 'Location', 'southoutside');
 panel.Axes = worldAxes;
 end
 
-function updateAll(panels, results, names, frame)
+function updateAll(panels, results, names, frame, isPortuguese)
 for index = 1:numel(panels)
-    updatePanel(panels{index}, results{index}, names(index), frame);
+    updatePanel(panels{index}, results{index}, names(index), frame, isPortuguese);
 end
 end
 
-function updatePanel(panel, result, name, frame)
+function updatePanel(panel, result, name, frame, isPortuguese)
 %UPDATEPANEL Redraw one logged sample of one run.
 
 if ~isgraphics(panel.Axes)
@@ -158,6 +172,10 @@ if result.Metrics.TrueVisible(frame)
     titleText = sprintf('%s | leader visible', titleText);
 else
     titleText = sprintf('%s | leader hidden', titleText);
+end
+if isPortuguese
+    titleText = sprintf('%s, t = %s s', name, ...
+        strrep(sprintf('%.1f', result.Time(frame)), '.', ','));
 end
 title(panel.Axes, titleText, 'Interpreter', 'none');
 

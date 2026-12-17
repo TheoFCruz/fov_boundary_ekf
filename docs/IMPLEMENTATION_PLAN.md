@@ -84,6 +84,26 @@ cluttered field is kept as a validation of (iii) against the oracle (both
 not separate the sources. R = 12W and 24W made the box inputs smoother but
 were not adopted.
 
+Results table extended (2026-11-16): `metrics.trueClearance` gives the
+leader's distance inside the noiseless visible set, so `metrics.runSummary`
+(now given the margin) also reports the minimum true h, the time with the
+true h below −1 cm, and the observer path length; `generateResults` adds the
+time per simulated step and writes a Portuguese 12-column `results.tex` for
+a `table*`. Box, 3 seeds: time inside the margin 0.58 s for (ii) against
+0.17 s for (iii); path length 4.96 m against 2.43 m (oracle 1.88 m); minimum
+true h about −0.03 m for every source. New figure `barrier_inputs` (policy
+and true h, inputs). In the cluttered field (seed 1) a post enters the FoV
+at t ≈ 27.1 s as the leader takes its final leg: h dips to −0.056 m and
+recovers by 27.7 s with a turn of up to 0.6 rad/s. `viz.animateComparison`
+draws one legend below all panels. Full suite 124/124.
+
+`scripts/generateResults.m` now only simulates: it writes `runs.csv` and
+saves every complete run as `results/<scenario>/runs/<source>_seed<k>.mat`,
+then calls the new `scripts/plotResults.m`, which writes the tables and
+figures from the saved runs. Not yet run: the results in `results/` predate
+the split and have no saved runs, so the next complete `generateResults`
+run is the first test of both scripts.
+
 `scripts/runClutteredField.m` trims the leader's schedule to `stopTime`,
 so runs shorter than the path are valid. Theo extended the cluttered
 leader path (a final leg back to (3.8, 1.0); about 5.8 m at 0.21 m/s):

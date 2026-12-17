@@ -15,8 +15,10 @@ function report = filterConsistency(results)
 % directly from the belief (methodology sec. 1.3). Beams are grouped by
 % belief.Labels (the previous Predict's label for that beam) and pooled
 % overall. report.PerLabel is a table with one row per label present
-% (Count, RMSE, MeanNEES, MeanNIS, GateFailureRate); report.Overall holds
-% the same four pooled over every beam. report.FirstMeasurementNIS is the
+% (Count, RMSE, PredictionRMSE, MeanNEES, MeanNIS, GateFailureRate);
+% report.Overall holds the same pooled over every beam. PredictionRMSE is the
+% error of the prediction the belief was corrected from
+% (belief.PredictedMean - truth), NaN for beliefs without that field. report.FirstMeasurementNIS is the
 % mean of belief.FirstMeasurementNIS (the eta-calibration check, sec. 1.3)
 % over disoccluded/new beams' first measurement. report.StepRatioMax and
 % report.StepRatioExceedFraction summarise the plan sec. 4.8 step-size
@@ -45,16 +47,21 @@ for resultIndex = 1:numel(results)
         belief = result.Beliefs{k};
         truth = result.RawCasts{k}.Distances;
         err = belief.Mean - truth;
+        predictionErr = nan(size(err));
+        if isfield(belief, 'PredictedMean')
+            predictionErr = belief.PredictedMean - truth;
+        end
         variance = diag(belief.Covariance);
         scored = variance > 0;
         nees = nan(size(err));
         nees(scored) = err(scored) .^ 2 ./ variance(scored);
 
-        overall = accumulate(overall, err, nees, belief.NIS, belief.Gated, scored, true(size(err)));
+        overall = accumulate(overall, err, predictionErr, nees, belief.NIS, ...
+            belief.Gated, scored, true(size(err)));
         for labelIndex = 1:numel(labelSet)
             mask = belief.Labels == labelSet(labelIndex);
-            accumulators(labelIndex) = accumulate( ...
-                accumulators(labelIndex), err, nees, belief.NIS, belief.Gated, scored, mask);
+            accumulators(labelIndex) = accumulate(accumulators(labelIndex), err, ...
+                predictionErr, nees, belief.NIS, belief.Gated, scored, mask);
         end
 
         isFirstMeasurement = ~isnan(belief.FirstMeasurementNIS);
@@ -88,15 +95,20 @@ end
 function acc = zeroAccumulator()
 %ZEROACCUMULATOR A fresh running sum for one label (or overall).
 
-acc = struct('Count', 0, 'SumSquaredError', 0, ...
-    'NeesSum', 0, 'NeesCount', 0, 'NisSum', 0, 'NisCount', 0, 'GateSum', 0);
+acc = struct('Count', 0, 'SumSquaredError', 0, 'PredictionSquaredError', 0, ...
+    'PredictionCount', 0, 'NeesSum', 0, 'NeesCount', 0, 'NisSum', 0, 'NisCount', 0, ...
+    'GateSum', 0);
 end
 
-function acc = accumulate(acc, err, nees, nis, gated, scored, mask)
+function acc = accumulate(acc, err, predictionErr, nees, nis, gated, scored, mask)
 %ACCUMULATE Fold one belief's masked beams into a running sum.
 
 acc.Count = acc.Count + sum(mask);
 acc.SumSquaredError = acc.SumSquaredError + sum(err(mask) .^ 2);
+predictionMask = mask & ~isnan(predictionErr);
+acc.PredictionSquaredError = acc.PredictionSquaredError ...
+    + sum(predictionErr(predictionMask) .^ 2);
+acc.PredictionCount = acc.PredictionCount + sum(predictionMask);
 neesMask = mask & scored;
 acc.NeesSum = acc.NeesSum + sum(nees(neesMask));
 acc.NeesCount = acc.NeesCount + sum(neesMask);
@@ -112,12 +124,16 @@ function row = accumulatorToStruct(acc)
 row = struct();
 row.Count = acc.Count;
 row.RMSE = sqrt(acc.SumSquaredError / max(acc.Count, 1));
+row.PredictionRMSE = sqrt(acc.PredictionSquaredError / max(acc.PredictionCount, 1));
 row.MeanNEES = acc.NeesSum / max(acc.NeesCount, 1);
 row.MeanNIS = acc.NisSum / max(acc.NisCount, 1);
 row.GateFailureRate = acc.GateSum / max(acc.Count, 1);
 if acc.Count == 0
     row.RMSE = NaN;
     row.GateFailureRate = NaN;
+end
+if acc.PredictionCount == 0
+    row.PredictionRMSE = NaN;
 end
 if acc.NeesCount == 0
     row.MeanNEES = NaN;
@@ -132,6 +148,7 @@ function reportTable = accumulatorsToTable(accumulators, labels)
 
 count = zeros(numel(accumulators), 1);
 rmse = zeros(numel(accumulators), 1);
+predictionRmse = zeros(numel(accumulators), 1);
 meanNees = zeros(numel(accumulators), 1);
 meanNis = zeros(numel(accumulators), 1);
 gateFailureRate = zeros(numel(accumulators), 1);
@@ -139,10 +156,12 @@ for i = 1:numel(accumulators)
     row = accumulatorToStruct(accumulators(i));
     count(i) = row.Count;
     rmse(i) = row.RMSE;
+    predictionRmse(i) = row.PredictionRMSE;
     meanNees(i) = row.MeanNEES;
     meanNis(i) = row.MeanNIS;
     gateFailureRate(i) = row.GateFailureRate;
 end
-reportTable = table(labels, count, rmse, meanNees, meanNis, gateFailureRate, ...
-    'VariableNames', {'Label', 'Count', 'RMSE', 'MeanNEES', 'MeanNIS', 'GateFailureRate'});
+reportTable = table(labels, count, rmse, predictionRmse, meanNees, meanNis, ...
+    gateFailureRate, 'VariableNames', {'Label', 'Count', 'RMSE', 'PredictionRMSE', ...
+    'MeanNEES', 'MeanNIS', 'GateFailureRate'});
 end

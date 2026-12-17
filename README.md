@@ -187,15 +187,31 @@ inputs, or complete logs.
 `scripts/generateResults.m` runs the four gradient sources on
 `boxInFrontOfWall`, and the oracle and EKF on `clutteredField` (a validation),
 over three noise seeds (σ_r = 0.1 m), and writes `results/` (ignored by Git).
-`scenariosToRun` reruns only some scenarios and keeps the others' rows:
+`scenariosToRun` reruns only some scenarios and keeps the others' rows. It
+writes `runs.csv` (one row per run) and saves every run as
+`<scenario>/runs/<source>_seed<k>.mat` (about 1 GB in all), then calls
+`scripts/plotResults.m`, which writes the tables and figures from those files
+without simulating; rerun it alone (about a minute) to change only the
+output:
 
-- `runs.csv`: one row per run;
 - `results.csv` and a LaTeX (`booktabs`) `results.tex`: mean ± std over the
-  seeds per scenario and source;
+  seeds per scenario and source, including the true barrier (the leader's
+  distance inside the noiseless visible set minus the margin), path length
+  and time per step; the `.tex` is a Portuguese, decimal-comma tabular for a
+  two-column `table*`;
 - per scenario, from the first seed: each source's summary and QP figures,
-  and (box only) side-by-side comparison frames, as vector PDF and PNG.
+  and the paper figures (Portuguese text, exported at their printed size in
+  the IEEE two-column layout so they are included at `\columnwidth` or
+  `\textwidth` unscaled): side-by-side frames with the true visible polygon,
+  and `barrier_inputs` (the policy's and the true h; box: sources ii and iii;
+  cluttered: iii, with the inputs), as vector PDF and PNG;
+- for the cluttered field, the FoV-estimation results of the EKF:
+  `estimation.tex` (per predicted beam type, pooled over the seeds: share of
+  beams, prediction and corrected RMSE, NIS, NEES, gate re-initialisations)
+  and `profile` (range against beam angle at the sample with the most
+  disoccluded and newly explored beams).
 
-It takes about 20 minutes.
+A complete `generateResults` run takes about 20 minutes.
 
 ## Replay and diagnostics
 
