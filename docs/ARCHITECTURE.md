@@ -358,7 +358,9 @@ use it to compare source (ii) against the oracle on `boxInFrontOfWall`.
 | `scripts/plotControlDiagnostics.m` | Plots CBF diagnostics for a `result` already in the workspace. |
 | `scripts/checkTransport.m` | Plots `estimation.transportBoundary` against truth in `scenarios.openRoom` (rotation, translation) and `scenarios.boxInFrontOfWall` (sideways slide: edges, overlap, disocclusion). |
 | `scripts/compareGradientSources.m` | Runs `boxInFrontOfWall` with the oracle and with source (ii); reports and plots (`viz.plotGradientComparison`) the plan §8.2 measures via `control.compareGradients`. |
-| `scripts/checkFilterConsistency.m` | Runs the boundary EKF over several seeds on `openRoom` and a scripted `boxInFrontOfWall` slide; prints `metrics.filterConsistency`'s per-label table. |
+| `scripts/checkFilterConsistency.m` | Runs the boundary EKF over several seeds on `openRoom` and a scripted `boxInFrontOfWall` slide; prints `metrics.filterConsistency`'s per-label table, then a quick check of mean NEES against a common scale on q0, qv, qw. |
+| `scripts/generateResults.m` | Runs the four gradient sources on `boxInFrontOfWall` and the oracle and EKF on `clutteredField` (noise 0.1 m, seeds 1–3, each scenario's run-script controller settings) and writes `results/` (ignored by Git): `runs.csv` (one row per run, `metrics.runSummary`, plus time per step) and every complete run with its margin as `<scenario>/runs/<source>_seed<k>.mat` (about 1 GB); then calls `scripts/plotResults.m`. `scenariosToRun` reruns a subset and keeps the other rows. About 20 minutes. |
+| `scripts/plotResults.m` | Writes the results from the saved runs without simulating: `results.csv` and a Portuguese booktabs `results.tex` for a `table*` (seed means, ± std on the main columns), and per scenario from one seed each saved run's summary and QP figures (English), and the paper figures in Portuguese at their printed size in cm with 8 pt fonts: side-by-side frames (`FrameSources`, `KeyTimes`, `FrameSize`) and the barrier figure (`DetailSources`, `ShowInputs`, `DetailSize`), as vector PDF and PNG. About a minute. |
 
 ### `+scenarios`: experiment definitions (return a scenario struct, run nothing)
 
@@ -367,7 +369,7 @@ use it to compare source (ii) against the oracle on `boxInFrontOfWall`.
 | `movingPair.m` | Base scenario: 10 m / 100° FoV, 81 rays, one wall, scripted references, reference policy. Others start from it. |
 | `controlTest.m` | No obstacles; the leader drives toward max range; oracle CBF with zero nominal input. |
 | `boxInFrontOfWall.m` | Compact 2 m layout: a 0.2 m box in front of a wall; the leader crosses the box's shadow; oracle CBF. |
-| `clutteredField.m` | Compact layout with 7 small posts; the leader visits waypoints over 32 s; oracle CBF. |
+| `clutteredField.m` | Short-range layout (1 m FoV): posts on a staggered 0.6 m grid, thinned near an open exploring leader path (30 s, about 0.165 m/s); zero nominal, oracle CBF. |
 | `openRoom.m` | Plan scenario S1: an enclosed room with no depth jumps; tests transport and newly-explored beams. |
 | `template.m` | Every configurable field written out with units; copy it to make new scenarios. |
 | `withGradientSource.m` | Sets `Estimator` and rebuilds the CBF policy consistently for one of the four gradient sources (`"oracle"`, `"latest"`, `"filter"`, `"filter-conservative"`); optional policy settings (e.g. `GradientDirections`) apply to every source alike. |
@@ -409,7 +411,9 @@ use it to compare source (ii) against the oracle on `boxInFrontOfWall`.
 | `signedEuclideanDistance.m` | Signed distance from points to a polygon: negative inside, positive outside, zero on the edge. Invalid polygons raise errors. Used for h. |
 | `+internal/normalizeBoundary.m` | Closes and validates a polygon (degenerate or self-intersecting → error); all nonadjacent edge pairs are tested in one vectorized pass. |
 | `+internal/pointToSegments.m` | Closest point and distance to a set of segments. |
-| `filterConsistency.m` | Per-beam RMSE/NEES/NIS/gate-failure-rate report for one or several boundary-EKF results, by label and overall, plus first-measurement NIS and `StepRatio` stats. |
+| `trueClearance.m` | The leader's distance inside the true visible set (the noiseless cast's polygon) at every sample; the true barrier is this minus the margin. NaN for invalid cast geometry. |
+| `runSummary.m` | One results row per closed-loop run, given the policy margin: truly visible %, hidden time, minimum true h and time with the true h below −1 cm, infeasible and CBF-active steps, minimum policy h, input change per second, observer path length, boundary RMSE against the noiseless cast, and surface-beam NEES for filter beliefs. |
+| `filterConsistency.m` | Per-beam RMSE (of the corrected mean and of the prediction it came from), NEES, NIS and gate-failure-rate report for one or several boundary-EKF results, by label and overall, plus first-measurement NIS and `StepRatio` stats. |
 | `printFilterConsistency.m` | Thin text printer for a `filterConsistency` report. |
 
 ### `+estimation`
@@ -417,7 +421,7 @@ use it to compare source (ii) against the oracle on `boxInFrontOfWall`.
 | File | Role |
 |---|---|
 | `makePassThroughEstimator.m` | `Initialize`/`Predict`/`Correct` handles; belief = latest scan, zero covariance, no-op predict. |
-| `makeBoundaryEkf.m` | The boundary EKF (methodology §1.3): `Predict` transports with the real motion (`transportBoundary`/`propagateCovariance`); `Correct` gates, re-initialises or Joseph-updates each beam. Gradient sources (iii)/(iv). |
+| `makeBoundaryEkf.m` | The boundary EKF (methodology §1.3): `Predict` transports with the real motion (`transportBoundary`/`propagateCovariance`); `Correct` gates, re-initialises or Joseph-updates each beam, and keeps the prediction it corrected (`PredictedMean`, `PredictedVariance`) in the belief for diagnostics. Gradient sources (iii)/(iv). |
 | `transportBoundary.m` | Mean-only transport and resampling core (eqs. 1-2, 7-11): moves `belief.Mean` to a hypothetical pose and labels each new beam blend/overlap/edge/disoccluded/no-return/new; calls the `+transport` stages in order and records each beam's provenance (`FromIndex`, `FromWeight`). |
 | `+transport/relativeMotion.m` | Δp, Δψ from one pose to another, in the old sensor frame. |
 | `+transport/transportEndpoints.m` | Eq. 1: old endpoints into the new frame (ρ, φ), plus the eq. 4 range variance for the jump test. |
@@ -444,12 +448,14 @@ use it to compare source (ii) against the oracle on `boxInFrontOfWall`.
 
 | File | Role |
 |---|---|
-| `animateSimulation.m` | Replay. World panel (obstacles, oracle/measurement/belief polygons, rays, agents, title with h and status) and range panel (oracle, measured, posterior). Always shows the final frame. |
-| `plotSimulationSummary.m` | Trajectories and the sampled-polygon distance over time. |
-| `plotControlDiagnostics.m` | h, inputs, slack and step sizes over time; prints status counts. |
+| `animateSimulation.m` | Replay. World panel (obstacles, oracle/measurement/belief polygons, optional rays, agents, title with h and status) and range panel with fixed limits (oracle, measured, posterior ±1σ, the leader's bearing, and for filter runs markers on edge/overlap/disoccluded/newly explored beams). Rays off by default; legends below the axes. Always shows the final frame. |
+| `plotSimulationSummary.m` | Trajectories (one legend entry for all obstacles) and the barrier h over time, with the intervals where the leader is truly hidden shaded. |
+| `plotControlDiagnostics.m` | The QP diagnostics: h, inputs and slack over time; prints status counts. `'Visible', false` and the returned figure handle allow export. |
+| `plotBarrierAndInputs.m` | One column per run on a shared time grid: the barrier h the policy saw against the true h, and (unless `'ShowInputs', false`) the applied body inputs; rows share axis limits. `'Language', "pt"` for Portuguese text; `'Visible', false` and the returned figure handle allow export. |
+| `plotBoundaryProfile.m` | One sample of a boundary-EKF run as range against beam angle: true boundary, noisy scan, the prediction with its ±2σ band, the corrected mean, and the predicted beams marked by type (edge, new occlusion, disoccluded, newly explored). `'Language', "pt"` for the paper. |
 | `saveSimulationFrames.m` | Exports selected replay frames as PNGs under `frames/` (ignored by Git). |
 | `plotTransportCheck.m` | Plots `transportBoundary`'s predicted mean against a truth scan, beams marked by label, with s_i/r_far,i markers on disoccluded beams; replay-only diagnostic. |
-| `animateComparison.m` | Synchronized side-by-side replay of several runs on the same time grid (e.g. oracle vs source ii): true visible polygon, trajectories, agents, and the direction of each run's applied gradient (dh/dx, dh/dy); titles give t, h, status, and true visibility. |
+| `animateComparison.m` | Synchronized side-by-side replay of several runs on the same time grid (e.g. oracle vs source ii): true visible polygon, trajectories, agents, and the direction of each run's applied gradient (dh/dx, dh/dy); titles give t, h, status, and true visibility; one legend below all panels. `'Language', "pt"` writes the legend in Portuguese and shortens titles to name and time, for the paper. |
 | `plotGradientComparison.m` | Plots `control.compareGradients`' angle-to-oracle and each run's true visibility over time, one line per run. |
 
 ### `tests`

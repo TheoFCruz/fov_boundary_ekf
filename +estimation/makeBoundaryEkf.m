@@ -25,6 +25,10 @@ function estimator = makeBoundaryEkf(params)
 % threshold; a beam that fails is re-initialised (mean z_i, variance
 % sigma_r^2, zero cross-covariance) instead of being fused, and the
 % remaining beams get one joint Kalman update in Joseph form.
+%
+% Besides the posterior, each belief keeps the prediction it was corrected
+% from, for diagnostics only: PredictedMean (mu_bar) and PredictedVariance
+% (diag Sigma_bar), NaN on the first scan, which has no prediction.
 
 params = validateParams(params);
 
@@ -87,6 +91,8 @@ estimator.Correct = @correct;
             gated = false(numBeams, 1);
             firstMeasurementNis = nan(numBeams, 1);
             stepRatio = NaN;
+            predictedMean = nan(numBeams, 1);
+            predictedVariance = nan(numBeams, 1);
         else
             pending = state.Pending;
             muBar = pending.Mean;
@@ -101,6 +107,8 @@ estimator.Correct = @correct;
             gated = false(numBeams, 1);
             measuredIndex = find(measured);
             priorVariance = diag(covariance);
+            predictedMean = muBar;
+            predictedVariance = priorVariance;
             innovation(measuredIndex) = z(measuredIndex) - muBar(measuredIndex);
             nis(measuredIndex) = innovation(measuredIndex) .^ 2 ...
                 ./ (priorVariance(measuredIndex) + sigma2);
@@ -164,6 +172,8 @@ estimator.Correct = @correct;
         belief.Gated = gated;
         belief.FirstMeasurementNIS = firstMeasurementNis;
         belief.StepRatio = stepRatio;
+        belief.PredictedMean = predictedMean;
+        belief.PredictedVariance = predictedVariance;
 
         state.Belief = belief;
         state.Pending = [];

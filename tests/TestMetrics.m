@@ -2,6 +2,55 @@ classdef TestMetrics < matlab.unittest.TestCase
     %TESTMETRICS Tests for the sampled-polygon signed-distance metric.
 
     methods (Test)
+        function runSummaryReportsResultsRow(testCase)
+            % One results row per run: visibility scored against the truth,
+            % NEES only for filter beliefs; the QP figure exports headless.
+            for source = ["latest", "filter"]
+                scenario = scenarios.boxInFrontOfWall();
+                scenario.Time.Stop = 0.5;
+                scenario.Sensor.RangeNoiseStd = 0.05;
+                scenario.Sensor.Seed = 1;
+                scenario = scenarios.withGradientSource(scenario, source);
+                result = simulation.runScenario(scenario);
+                summary = metrics.runSummary(result, 0.1);
+
+                verifyGreaterThanOrEqual(testCase, summary.VisiblePercent, 0);
+                verifyLessThanOrEqual(testCase, summary.VisiblePercent, 100);
+                verifyEqual(testCase, summary.HiddenTime, ...
+                    0.025 * sum(~result.Metrics.TrueVisible), 'AbsTol', 1e-12);
+                verifyGreaterThan(testCase, summary.BoundaryRmse, 0);
+                verifyEqual(testCase, isnan(summary.SurfaceNees), source == "latest");
+                verifyGreaterThanOrEqual(testCase, summary.TrueMarginTime, 0);
+                verifyGreaterThanOrEqual(testCase, summary.PathLength, 0);
+            end
+            handles = viz.plotControlDiagnostics(result, 'Visible', false);
+            testCase.addTeardown(@() close(handles.Figure));
+            verifyEqual(testCase, string(get(handles.Figure, 'Visible')), "off");
+            handles = viz.plotBarrierAndInputs({result}, "EKF", 'Visible', false);
+            testCase.addTeardown(@() close(handles.Figure));
+            verifyEqual(testCase, string(get(handles.Figure, 'Visible')), "off");
+            verifyNumElements(testCase, findall(handles.Figure, 'Type', 'axes'), 2);
+            handles = viz.plotBarrierAndInputs({result}, "EKF", 'ShowInputs', false, ...
+                'Language', "pt", 'Visible', false);
+            testCase.addTeardown(@() close(handles.Figure));
+            barrierAxes = findall(handles.Figure, 'Type', 'axes');
+            verifyNumElements(testCase, barrierAxes, 1);
+            verifyEqual(testCase, string(barrierAxes.XLabel.String), "Tempo (s)");
+        end
+
+        function trueClearanceMeasuresTheTrueVisibleSet(testCase)
+            % At boxInFrontOfWall's start the leader (1.4, 0.6) is 0.2 m in
+            % front of the wall face (x = 1.6), the nearest part of the true
+            % visible set's boundary.
+            scenario = scenarios.boxInFrontOfWall();
+            scenario.Time.Stop = 0.1;
+            result = simulation.runScenario(scenario);
+            clearance = metrics.trueClearance(result);
+
+            verifySize(testCase, clearance, [numel(result.Time), 1]);
+            verifyEqual(testCase, clearance(1), 0.2, 'AbsTol', 5e-3);
+        end
+
         function calculatesSignedDistancesForSquare(testCase)
             boundary = squareBoundary();
             points = [0, 0; 0.5, 0; 1, 0; 2, 0; 2, 2];
@@ -139,6 +188,20 @@ classdef TestMetrics < matlab.unittest.TestCase
             verifyTrue(testCase, isfinite(report.Overall.MeanNEES));
             verifyTrue(testCase, isfinite(report.Overall.RMSE));
             verifyTrue(testCase, isfinite(report.StepRatioMax));
+            verifyTrue(testCase, isfinite(report.Overall.PredictionRMSE));
+
+            % The belief keeps the prediction it was corrected from: none on
+            % the first scan, and z - mu_bar is the logged innovation after.
+            beliefs = results{1}.Beliefs;
+            verifyTrue(testCase, all(isnan(beliefs{1}.PredictedMean)));
+            measured = ~isnan(beliefs{3}.Innovation);
+            verifyEqual(testCase, beliefs{3}.Innovation(measured), ...
+                results{1}.Scans{3}.Ranges(measured) - beliefs{3}.PredictedMean(measured), ...
+                'AbsTol', 1e-12);
+            handles = viz.plotBoundaryProfile(results{1}, 3, 'Language', "pt", ...
+                'Visible', false);
+            testCase.addTeardown(@() close(handles.Figure));
+            verifyEqual(testCase, string(get(handles.Figure, 'Visible')), "off");
 
             % A single result (not wrapped in a cell) must work the same way.
             singleReport = metrics.filterConsistency(results{1});
