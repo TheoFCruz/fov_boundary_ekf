@@ -100,9 +100,12 @@ draws one legend below all panels. Full suite 124/124.
 `scripts/generateResults.m` now only simulates: it writes `runs.csv` and
 saves every complete run as `results/<scenario>/runs/<source>_seed<k>.mat`,
 then calls the new `scripts/plotResults.m`, which writes the tables and
-figures from the saved runs. Not yet run: the results in `results/` predate
-the split and have no saved runs, so the next complete `generateResults`
-run is the first test of both scripts.
+figures from the saved runs. Both have since been run: the box runs in one
+pass, and the cluttered field alone with `scenariosToRun` (the first pass
+was interrupted), keeping the box rows; `plotResults` then regenerated the
+tables and the paper figures. The cluttered field was rerun once more after
+the EKF started logging its prediction, for the per-beam-type estimation
+table and the boundary-profile figure.
 
 `scripts/runClutteredField.m` trims the leader's schedule to `stopTime`,
 so runs shorter than the path are valid. Theo extended the cluttered
